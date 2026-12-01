@@ -4,15 +4,10 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
-    treefmt-nix.url = "github:numtide/treefmt-nix";
   };
 
   outputs = inputs@{ flake-parts, ... }:
     flake-parts.lib.mkFlake { inherit inputs; } {
-      imports = [
-        inputs.treefmt-nix.flakeModule
-      ];
-
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
 
       perSystem = { config, self', inputs', pkgs, system, lib, ... }: {
@@ -63,11 +58,18 @@
           RUST_BACKTRACE = 1;
         };
 
-        treefmt = {
-          projectRootFile = "flake.nix";
-          programs = {
-            nixpkgs-fmt.enable = true;
-            rustfmt.enable = true;
+        formatter = pkgs.treefmt.withConfig {
+          runtimeInputs = [ pkgs.nixpkgs-fmt pkgs.rustfmt ];
+          settings.formatter = {
+            nixpkgs-fmt = {
+              command = "nixpkgs-fmt";
+              includes = [ "*.nix" ];
+            };
+            rustfmt = {
+              command = "rustfmt";
+              options = [ "--config" "skip_children=true" "--edition" "2024" ];
+              includes = [ "*.rs" ];
+            };
           };
         };
 
@@ -75,6 +77,25 @@
           {
             package-default = self'.packages.default;
             devShell-default = self'.devShells.default;
+            treefmt =
+              pkgs.runCommand "treefmt-check"
+                {
+                  nativeBuildInputs = [
+                    config.formatter
+                    pkgs.git
+                  ];
+                }
+                ''
+                  cp -r ${inputs.self} source
+                  chmod -R +w source
+                  cd source
+                  # treefmt lists the files to format through git
+                  git init --quiet
+                  git add .
+                  treefmt --no-cache
+                  git diff --exit-code
+                  touch $out
+                '';
           };
       };
     };
