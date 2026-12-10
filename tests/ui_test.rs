@@ -95,3 +95,63 @@ fn ctrl_c_quits() {
     assert!(app.handle_key(ctrl_c).unwrap());
     assert!(!app.handle_key(KeyEvent::from(KeyCode::Char('c'))).unwrap());
 }
+
+#[test]
+fn escape_closes_help_instead_of_quitting() {
+    let g = graph(vec![sp("root", 1, &[])], "root");
+    let stats = path_stats::calculate_stats(&g);
+    let mut app = App::new(g, stats);
+
+    app.handle_key(KeyEvent::from(KeyCode::Char('?'))).unwrap();
+    assert!(app.show_help);
+    assert!(!app.handle_key(KeyEvent::from(KeyCode::Esc)).unwrap());
+    assert!(!app.show_help);
+    assert!(app.handle_key(KeyEvent::from(KeyCode::Esc)).unwrap());
+}
+
+/// Re-sorting moves rows around; the cursor has to follow its path.
+#[test]
+fn sorting_keeps_cursor_on_same_path() {
+    let g = graph(
+        vec![
+            sp("root", 1, &["zbig", "asmall"]),
+            sp("zbig", 500, &[]),
+            sp("asmall", 100, &[]),
+        ],
+        "root",
+    );
+    let stats = path_stats::calculate_stats(&g);
+    let mut app = App::new(g, stats);
+    app.handle_key(KeyEvent::from(KeyCode::Right)).unwrap();
+
+    let selected = |app: &App| app.current_items[app.current_state.selected().unwrap()].clone();
+    let before = selected(&app);
+    assert!(before.ends_with("zbig"));
+
+    for _ in 0..3 {
+        app.handle_key(KeyEvent::from(KeyCode::Char('s'))).unwrap();
+        assert_eq!(selected(&app), before);
+        assert_eq!(app.current_path.as_deref(), Some(before.as_str()));
+    }
+}
+
+/// Paths come out of a hash map, so equal sizes need a tie-break to keep the
+/// list from reshuffling between runs.
+#[test]
+fn equal_sizes_sort_by_name() {
+    let g = graph(
+        vec![
+            sp("root", 1, &["b", "a"]),
+            sp("b", 100, &[]),
+            sp("a", 100, &[]),
+        ],
+        "root",
+    );
+    let stats = path_stats::calculate_stats(&g);
+    let mut app = App::new(g, stats);
+
+    for _ in 0..2 {
+        assert!(app.next_items[0].ends_with("-a"), "{:?}", app.sort_order);
+        app.handle_key(KeyEvent::from(KeyCode::Char('s'))).unwrap();
+    }
+}

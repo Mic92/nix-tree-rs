@@ -122,13 +122,13 @@ fn render_pane(f: &mut Frame, area: Rect, title: &str, ctx: &PaneRenderContext) 
             let (name, pad) = fit_and_pad(name, name_budget);
 
             // On the cursor row everything takes the highlight colours, as
-            // green on blue is hard to read.
+            // green on the accent colour is hard to read.
             let (row, sign_style, size_style) = if is_selected {
-                let row = Style::new()
-                    .bg(ACCENT)
-                    .fg(Color::White)
-                    .add_modifier(Modifier::BOLD);
-                (row, Style::new(), Style::new())
+                (
+                    crate::ui::widgets::cursor_style(),
+                    Style::new(),
+                    Style::new(),
+                )
             } else {
                 (
                     Style::new(),

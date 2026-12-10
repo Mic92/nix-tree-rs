@@ -196,29 +196,25 @@ pub fn sort_paths(
     order: SortOrder,
     added: Option<&HashMap<String, u64>>,
 ) {
-    match order {
-        SortOrder::Alphabetical => {
-            paths.sort_by(|a, b| {
-                let na = graph.get_path(a).map(|p| p.name.as_str()).unwrap_or(a);
-                let nb = graph.get_path(b).map(|p| p.name.as_str()).unwrap_or(b);
-                na.cmp(nb)
-            });
-        }
-        SortOrder::ClosureSize => {
-            paths.sort_by_key(|p| std::cmp::Reverse(stats.get(p).map_or(0, |s| s.closure_size)));
-        }
-        SortOrder::AddedSize => {
-            // Without a context (e.g. referrers pane) added size is undefined;
-            // closure size is the next best stable order.
-            paths.sort_by_key(|p| {
-                std::cmp::Reverse(
-                    added
-                        .and_then(|m| m.get(p).copied())
-                        .unwrap_or_else(|| stats.get(p).map_or(0, |s| s.closure_size)),
-                )
-            });
-        }
+    fn name_of<'a>(graph: &'a StorePathGraph, p: &'a str) -> &'a str {
+        graph.get_path(p).map_or(p, |sp| sp.name.as_str())
     }
+    let closure = |p: &String| stats.get(p).map_or(0, |s| s.closure_size);
+    // Without a context (e.g. referrers pane) added size is undefined;
+    // closure size is the next best order.
+    let size = |p: &String| match (order, added) {
+        (SortOrder::AddedSize, Some(added)) => added.get(p).copied().unwrap_or_else(|| closure(p)),
+        _ => closure(p),
+    };
+
+    // The input order comes from a hash map, so ties are broken by name to
+    // keep the lists stable between runs.
+    paths.sort_by(|a, b| match order {
+        SortOrder::Alphabetical => name_of(graph, a).cmp(name_of(graph, b)),
+        _ => size(b)
+            .cmp(&size(a))
+            .then_with(|| name_of(graph, a).cmp(name_of(graph, b))),
+    });
 }
 
 /// Prefix tree of dependency chains; sharing prefixes keeps the memoised

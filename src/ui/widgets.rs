@@ -11,6 +11,14 @@ use ratatui::{
 pub const ACCENT: Color = Color::Blue;
 pub const MUTED: Color = Color::DarkGray;
 
+/// Reversed accent rather than a fixed foreground: themes differ on whether
+/// the accent is light or dark, but it always contrasts with the background.
+pub fn cursor_style() -> Style {
+    Style::new()
+        .fg(ACCENT)
+        .add_modifier(Modifier::REVERSED | Modifier::BOLD)
+}
+
 fn muted(s: impl Into<String>) -> Span<'static> {
     Span::styled(s.into(), Style::new().fg(MUTED))
 }
@@ -45,7 +53,7 @@ pub fn render_help(f: &mut Frame, area: Rect) {
                 ("s", "Cycle sort order"),
                 ("w", "Why does the root depend on this path?"),
                 ("y", "Copy the store path to the clipboard"),
-                ("?", "Toggle this help"),
+                ("?", "Toggle this help (Esc closes it too)"),
                 ("q Esc", "Quit"),
             ],
         ),
@@ -93,7 +101,10 @@ pub fn render_details(f: &mut Frame, app: &App, area: Rect) {
     let block = Block::new()
         .borders(Borders::TOP)
         .border_style(Style::new().fg(MUTED))
-        .title(Line::from(format!(" {title} ")).style(Style::new().add_modifier(Modifier::BOLD)));
+        .title(
+            Line::from(format!(" {title} "))
+                .style(Style::new().fg(Color::Reset).add_modifier(Modifier::BOLD)),
+        );
 
     let Some(path) = &app.current_path else {
         f.render_widget(block, area);
@@ -249,10 +260,7 @@ pub fn render_why_depends(f: &mut Frame, area: Rect, modal: &Modal) {
         .take(visible_height)
         .map(|(i, text)| {
             let style = if i == selected {
-                Style::new()
-                    .bg(ACCENT)
-                    .fg(Color::White)
-                    .add_modifier(Modifier::BOLD)
+                cursor_style()
             } else {
                 Style::default()
             };

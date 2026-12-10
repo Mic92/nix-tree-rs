@@ -236,6 +236,13 @@ impl App {
             return Ok(false);
         }
 
+        if self.show_help {
+            if matches!(key.code, KeyCode::Char('q' | '?') | KeyCode::Esc) {
+                self.show_help = false;
+            }
+            return Ok(false);
+        }
+
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => return Ok(true),
             KeyCode::Char('?') => self.show_help = !self.show_help,
@@ -375,6 +382,11 @@ impl App {
         (self.current_items, self.current_added) = self.sorted(cur, Some(&parent));
         (self.previous_items, self.previous_added) = self.sorted(prev, None);
         (self.next_items, self.next_added) = self.sorted(next, next_ctx.as_deref());
+
+        if let Some(path) = &self.current_path {
+            let idx = self.current_items.iter().position(|p| p == path);
+            self.current_state.select(idx);
+        }
     }
 
     fn perform_search(&mut self) {
