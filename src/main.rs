@@ -1,11 +1,7 @@
 use anyhow::Result;
-use crossterm::{
-    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind},
-    execute,
-    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
-};
+use crossterm::event::{self, Event, KeyEventKind};
 use nix_tree::{cli, diff, dot, nix, path_stats, ui};
-use ratatui::{Terminal, backend::CrosstermBackend};
+use ratatui::DefaultTerminal;
 use std::io::{self, IsTerminal};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -91,29 +87,18 @@ async fn run(config: cli::Config) -> Result<()> {
     eprintln!("Calculating sizes...");
     let stats = path_stats::calculate_stats(&graph);
 
-    run_tui(ui::App::new(graph, stats))
-}
+    let mut app = ui::App::new(graph, stats);
 
-fn run_tui(mut app: ui::App) -> Result<()> {
-    enable_raw_mode()?;
-    let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
-
+    // init() also installs a panic hook that restores the terminal. Mouse
+    // capture stays off so the terminal's own text selection keeps working.
+    let mut terminal = ratatui::init();
     let result = run_app(&mut terminal, &mut app);
-
-    disable_raw_mode()?;
-    execute!(
-        terminal.backend_mut(),
-        LeaveAlternateScreen,
-        DisableMouseCapture
-    )?;
-    terminal.show_cursor()?;
+    ratatui::restore();
 
     result
 }
 
-fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, app: &mut ui::App) -> Result<()> {
+fn run_app(terminal: &mut DefaultTerminal, app: &mut ui::App) -> Result<()> {
     // Key repeat can queue events faster than frames render; handling a few
     // per frame keeps scrolling responsive without skipping visibly.
     const MAX_KEYS_PER_FRAME: usize = 11;

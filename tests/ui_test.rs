@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use nix_tree::{
     path_stats,
     store_path::{StorePath, StorePathGraph},
@@ -83,4 +83,15 @@ fn added_size_excludes_shared_deps() {
     assert_eq!(app.added_size_of(&p("dep1")), 600); // dep1 + only1; shared survives via dep2
     assert_eq!(app.added_size_of(&p("dep2")), 450); // dep2 + only2
     assert_eq!(app.added_size_of(&p("shared")), 200); // leaf: just itself
+}
+
+#[test]
+fn ctrl_c_quits() {
+    let g = graph(vec![sp("root", 1, &[])], "root");
+    let stats = path_stats::calculate_stats(&g);
+    let mut app = App::new(g, stats);
+
+    let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert!(app.handle_key(ctrl_c).unwrap());
+    assert!(!app.handle_key(KeyEvent::from(KeyCode::Char('c'))).unwrap());
 }

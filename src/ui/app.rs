@@ -1,5 +1,5 @@
 use anyhow::Result;
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::widgets::{ListState, ScrollbarState};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -127,6 +127,11 @@ impl App {
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) -> Result<bool> {
+        // Raw mode turns the interrupt into a plain key press.
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            return Ok(true);
+        }
+
         self.status_message = None;
 
         if let Some(modal) = &mut self.modal {

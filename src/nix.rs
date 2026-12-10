@@ -113,6 +113,27 @@ pub async fn query_path_info(paths: &[String], opts: &QueryOptions) -> Result<St
     Ok(graph)
 }
 
+/// Where the user's profile may live, most specific first. `~/.nix-profile`
+/// points at whichever of the other locations is in use, but is absent when
+/// `use-xdg-base-directories` is enabled.
+fn user_profile_candidates(
+    home: Option<&str>,
+    xdg_state_home: Option<&str>,
+    user: Option<&str>,
+) -> Vec<String> {
+    let state_home = xdg_state_home
+        .map(str::to_string)
+        .or_else(|| home.map(|h| format!("{h}/.local/state")));
+    [
+        home.map(|h| format!("{h}/.nix-profile")),
+        state_home.map(|s| format!("{s}/nix/profiles/profile")),
+        user.map(|u| format!("/nix/var/nix/profiles/per-user/{u}/profile")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 pub async fn get_default_roots() -> Result<Vec<String>> {
     let mut roots = Vec::new();
 
@@ -121,16 +142,41 @@ pub async fn get_default_roots() -> Result<Vec<String>> {
         roots.push(system_profile.to_string());
     }
 
-    if let Ok(user) = std::env::var("USER") {
-        let user_profile = format!("/nix/var/nix/profiles/per-user/{user}/profile");
-        if tokio::fs::metadata(&user_profile).await.is_ok() {
-            roots.push(user_profile);
+    let env = |name| std::env::var(name).ok().filter(|v: &String| !v.is_empty());
+    let (home, state_home, user) = (env("HOME"), env("XDG_STATE_HOME"), env("USER"));
+    for profile in user_profile_candidates(home.as_deref(), state_home.as_deref(), user.as_deref())
+    {
+        if tokio::fs::metadata(&profile).await.is_ok() {
+            roots.push(profile);
+            break;
         }
     }
 
     if roots.is_empty() {
-        anyhow::bail!("No default roots found. Please specify a path.");
+        anyhow::bail!("no system or user profile found; pass a store path or installable");
     }
 
     Ok(roots)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::user_profile_candidates;
+
+    #[test]
+    fn user_profile_locations() {
+        assert_eq!(
+            user_profile_candidates(Some("/home/u"), None, Some("u")),
+            [
+                "/home/u/.nix-profile",
+                "/home/u/.local/state/nix/profiles/profile",
+                "/nix/var/nix/profiles/per-user/u/profile",
+            ]
+        );
+        assert_eq!(
+            user_profile_candidates(Some("/home/u"), Some("/state"), None),
+            ["/home/u/.nix-profile", "/state/nix/profiles/profile"]
+        );
+        assert!(user_profile_candidates(None, None, None).is_empty());
+    }
 }
