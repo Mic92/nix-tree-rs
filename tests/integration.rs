@@ -18,7 +18,8 @@ async fn closure_size_matches_nix() -> Result<()> {
     );
     let root = String::from_utf8(out.stdout)?.trim().to_string();
 
-    let graph = nix_tree::nix::query_path_info(&[root.clone()], true, &Default::default()).await?;
+    let graph =
+        nix_tree::nix::query_path_info(std::slice::from_ref(&root), &Default::default()).await?;
     let stats = nix_tree::path_stats::calculate_stats(&graph);
 
     let expected: u64 = String::from_utf8(
@@ -68,7 +69,7 @@ async fn unbuilt_derivation_flag() -> Result<()> {
         ..Default::default()
     };
 
-    let graph = nix_tree::nix::query_path_info(&[String::new()], true, &opts).await?;
+    let graph = nix_tree::nix::query_path_info(&[String::new()], &opts).await?;
 
     assert_eq!(graph.roots.len(), 1);
     let root = &graph.roots[0];

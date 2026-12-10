@@ -40,12 +40,12 @@
             pkg-config
           ];
 
-          # TODO: we currently parese the hello derivation...
+          # The tests build derivations and query the store, which the sandbox lacks.
           doCheck = false;
 
           meta = with pkgs.lib; {
             description = "Interactive Nix dependency tree viewer";
-            homepage = "https://github.com/utdemir/nix-tree";
+            homepage = "https://github.com/Mic92/nix-tree-rs";
             license = licenses.bsd3;
             maintainers = [ ];
           };

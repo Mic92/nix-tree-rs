@@ -99,10 +99,8 @@ pub fn write(old: &StorePathGraph, new: &StorePathGraph, out: &mut impl Write) -
     let mut rows = Vec::new();
     for (pname, after) in b {
         let before = a.remove(&pname);
-        if let Some(before) = &before {
-            if before.paths == after.paths {
-                continue;
-            }
+        if before.as_ref().is_some_and(|b| b.paths == after.paths) {
+            continue;
         }
         let delta = after.nar_size as i64 - before.as_ref().map_or(0, |s| s.nar_size) as i64;
         rows.push(Row {
@@ -186,9 +184,7 @@ fn fmt_delta(d: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_drv_name;
-
-    use super::strip_output_suffix;
+    use super::{parse_drv_name, strip_output_suffix};
 
     #[test]
     fn output_suffix_stripping() {

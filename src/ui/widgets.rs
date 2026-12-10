@@ -71,10 +71,8 @@ pub fn render_status_bar(f: &mut Frame, app: &App, area: Rect) {
         return;
     }
     if let Some(path) = &app.current_path {
-        // First line: full path
         let path_line = Line::from(vec![Span::raw(path)]);
 
-        // Second line: detailed stats
         if let Some(store_path) = app.graph.get_path(path) {
             let stats = app.stats.get(path);
 
@@ -98,7 +96,7 @@ pub fn render_status_bar(f: &mut Frame, app: &App, area: Rect) {
                         .iter()
                         .take(5)
                         .filter_map(|p| app.graph.get_path(p))
-                        .map(|sp| sp.short_name().to_string())
+                        .map(|sp| sp.name.clone())
                         .collect();
                     if s.immediate_parents.len() > 5 {
                         format!("{}, ...", names.join(", "))
@@ -135,7 +133,6 @@ pub fn render_status_bar(f: &mut Frame, app: &App, area: Rect) {
             let paragraph = Paragraph::new(text);
             f.render_widget(paragraph, area);
         } else {
-            // Fallback to simple display
             let status_line = Line::from(vec![
                 Span::raw(path),
                 Span::raw(" | Sort: "),
@@ -167,7 +164,6 @@ pub fn render_why_depends(f: &mut Frame, area: Rect, modal: &Modal) {
 
     let modal_area = centered_rect(90, 60, area);
 
-    // Clear with black background
     f.render_widget(Clear, modal_area);
 
     let block = Block::default()
@@ -177,17 +173,15 @@ pub fn render_why_depends(f: &mut Frame, area: Rect, modal: &Modal) {
     let inner_area = block.inner(modal_area);
     f.render_widget(block, modal_area);
 
-    // Calculate visible window
-    let visible_height = inner_area.height.saturating_sub(1) as usize; // Leave room for borders
+    // The last row belongs to the horizontal scrollbar.
+    let visible_height = inner_area.height.saturating_sub(1) as usize;
 
-    // Calculate scroll offset to keep selected item visible
     let scroll_offset = if visible_height > 0 && selected >= visible_height {
         selected.saturating_sub(visible_height / 2)
     } else {
         0
     };
 
-    // Build visible lines
     let visible_lines = formatted_lines
         .iter()
         .enumerate()
@@ -200,30 +194,19 @@ pub fn render_why_depends(f: &mut Frame, area: Rect, modal: &Modal) {
                 Style::default()
             };
 
-            // Apply horizontal scroll by slicing the text safely at char boundaries
-            let text_to_show = if horizontal_scroll < text.len() {
-                // Skip the first `horizontal_scroll` characters safely
-                text.chars().skip(horizontal_scroll).collect::<String>()
-            } else {
-                String::new()
-            };
-
-            Line::from(text_to_show).style(style)
+            let text: String = text.chars().skip(horizontal_scroll).collect();
+            Line::from(text).style(style)
         })
         .collect::<Vec<_>>();
 
-    // Create paragraph
-    let paragraph = Paragraph::new(visible_lines);
-    f.render_widget(paragraph, inner_area);
+    f.render_widget(Paragraph::new(visible_lines), inner_area);
 
-    // Render vertical scrollbar if there are items to scroll
-    if !formatted_lines.is_empty() && formatted_lines.len() > visible_height {
+    if formatted_lines.len() > visible_height {
         let vertical_scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
             .begin_symbol(Some("↑"))
             .end_symbol(Some("↓"));
 
         let mut v_state = *vertical_scroll_state;
-        // Ensure the inner area calculation doesn't go negative
         if inner_area.height > 2 {
             f.render_stateful_widget(
                 vertical_scrollbar,
@@ -236,7 +219,6 @@ pub fn render_why_depends(f: &mut Frame, area: Rect, modal: &Modal) {
         }
     }
 
-    // Render horizontal scrollbar if content is wider than view
     if max_line_width > inner_area.width as usize && inner_area.width > 2 {
         let horizontal_scrollbar = Scrollbar::new(ScrollbarOrientation::HorizontalBottom)
             .begin_symbol(Some("←"))

@@ -22,7 +22,7 @@ async fn main() -> anyhow::Result<()> {
 
     eprintln!("loading {paths:?} ...");
     let t = Instant::now();
-    let graph = nix::query_path_info(&paths, true, &QueryOptions::default()).await?;
+    let graph = nix::query_path_info(&paths, &QueryOptions::default()).await?;
     eprintln!(
         "  nix path-info: {:?} ({} paths)",
         t.elapsed(),

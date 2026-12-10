@@ -23,7 +23,7 @@ async fn main() -> anyhow::Result<()> {
         None => nix::get_default_roots().await?,
     };
 
-    let graph = nix::query_path_info(&paths, true, &QueryOptions::default()).await?;
+    let graph = nix::query_path_info(&paths, &QueryOptions::default()).await?;
     let stats = path_stats::calculate_stats(&graph);
     let mut app = App::new(graph, stats);
 

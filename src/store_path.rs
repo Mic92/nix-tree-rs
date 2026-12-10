@@ -1,9 +1,7 @@
 use anyhow::{Result, bail};
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fmt;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 pub struct StorePath {
     pub path: String,
     pub hash: String,
@@ -15,31 +13,17 @@ pub struct StorePath {
 
 impl StorePath {
     pub fn parse(path: &str) -> Result<(String, String)> {
-        let path = path.trim();
-
-        if !path.starts_with("/nix/store/") {
+        let Some(base) = path.strip_prefix("/nix/store/") else {
             bail!("Invalid store path: {path}");
-        }
-
-        let without_prefix = path.strip_prefix("/nix/store/").unwrap();
-        let parts: Vec<&str> = without_prefix.splitn(2, '-').collect();
-
-        if parts.len() != 2 {
+        };
+        let Some((hash, name)) = base.split_once('-') else {
             bail!("Invalid store path format: {path}");
-        }
-
-        let hash = parts[0].to_string();
-        let name = parts[1].to_string();
-
+        };
         if hash.len() != 32 {
             bail!("Invalid store path hash length: {hash}");
         }
 
-        Ok((hash, name))
-    }
-
-    pub fn short_name(&self) -> &str {
-        &self.name
+        Ok((hash.to_string(), name.to_string()))
     }
 
     pub fn is_signed(&self) -> bool {
@@ -47,34 +31,14 @@ impl StorePath {
     }
 }
 
-impl fmt::Display for StorePath {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.path)
-    }
-}
-
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct StorePathGraph {
     pub paths: Vec<StorePath>,
     pub roots: Vec<String>,
     index: HashMap<String, usize>,
 }
 
-impl Default for StorePathGraph {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl StorePathGraph {
-    pub fn new() -> Self {
-        Self {
-            paths: Vec::new(),
-            roots: Vec::new(),
-            index: HashMap::new(),
-        }
-    }
-
     pub fn add_path(&mut self, path: StorePath) {
         self.index.insert(path.path.clone(), self.paths.len());
         self.paths.push(path);
@@ -88,21 +52,17 @@ impl StorePathGraph {
         self.index.get(path).copied()
     }
 
+    /// References of `path` that are part of the graph, without itself.
     pub fn get_references(&self, path: &str) -> Vec<&StorePath> {
-        if let Some(store_path) = self.get_path(path) {
-            store_path
-                .references
-                .iter()
-                .filter(|ref_path| ref_path != &path) // Filter out self-references
-                .filter_map(|ref_path| self.get_path(ref_path))
-                .collect()
-        } else {
-            Vec::new()
-        }
+        self.get_path(path)
+            .into_iter()
+            .flat_map(|p| &p.references)
+            .filter(|r| *r != path)
+            .filter_map(|r| self.get_path(r))
+            .collect()
     }
 
-    /// Reverse adjacency list (path → referrers), built in O(V + E).
-    /// Replaces a per-path linear scan that dominated startup on large closures.
+    /// Reverse adjacency list (path → referrers).
     pub fn build_referrers(&self) -> HashMap<String, Vec<String>> {
         let mut referrers: HashMap<String, Vec<String>> = HashMap::with_capacity(self.paths.len());
         for p in &self.paths {
@@ -115,16 +75,15 @@ impl StorePathGraph {
         referrers
     }
 
+    /// Prefix names shared by several paths with a slice of their hash.
     pub fn disambiguate_names(&mut self) {
-        let mut name_counts: std::collections::HashMap<String, usize> =
-            std::collections::HashMap::new();
-
+        let mut name_counts: HashMap<String, usize> = HashMap::new();
         for path in &self.paths {
-            *name_counts.entry(path.name.clone()).or_insert(0) += 1;
+            *name_counts.entry(path.name.clone()).or_default() += 1;
         }
 
         for path in &mut self.paths {
-            if name_counts.get(&path.name).copied().unwrap_or(0) > 1 {
+            if name_counts[&path.name] > 1 {
                 path.name = format!("{}-{}", &path.hash[..8], path.name);
             }
         }

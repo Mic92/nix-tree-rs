@@ -21,7 +21,7 @@ fn sp(name: &str, nar_size: u64, refs: &[&str]) -> StorePath {
 }
 
 fn graph(paths: Vec<StorePath>, root: &str) -> StorePathGraph {
-    let mut g = StorePathGraph::new();
+    let mut g = StorePathGraph::default();
     let root_path = paths
         .iter()
         .find(|p| p.name == root)

@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::process::Stdio;
 use tokio::process::Command;
 
@@ -66,8 +67,7 @@ async fn resolve_paths(paths: &[String], opts: &QueryOptions) -> Result<Vec<Stri
 
     // For paths not in the store nix emits `"<path>": null` with exit 0, so
     // the value side must tolerate null instead of forcing NixPathInfo.
-    let map: std::collections::HashMap<String, Option<serde_json::Value>> =
-        run_path_info(cmd).await?;
+    let map: HashMap<String, Option<serde_json::Value>> = run_path_info(cmd).await?;
 
     let mut resolved = Vec::with_capacity(map.len());
     for (path, info) in map {
@@ -81,12 +81,8 @@ async fn resolve_paths(paths: &[String], opts: &QueryOptions) -> Result<Vec<Stri
     Ok(resolved)
 }
 
-pub async fn query_path_info(
-    paths: &[String],
-    recursive: bool,
-    opts: &QueryOptions,
-) -> Result<StorePathGraph> {
-    // First resolve any flake references to store paths
+/// Load the closure of `paths`, which may be store paths or installables.
+pub async fn query_path_info(paths: &[String], opts: &QueryOptions) -> Result<StorePathGraph> {
     let resolved_paths = resolve_paths(paths, opts).await?;
 
     // resolved_paths are store paths; --file would misinterpret them as attrs.
@@ -94,31 +90,23 @@ pub async fn query_path_info(
         file: None,
         ..opts.clone()
     });
-    if recursive {
-        cmd.arg("--recursive");
-    }
-    cmd.args(&resolved_paths);
+    cmd.arg("--recursive").args(&resolved_paths);
 
-    let path_info_map: std::collections::HashMap<String, NixPathInfo> = run_path_info(cmd).await?;
+    let path_info_map: HashMap<String, NixPathInfo> = run_path_info(cmd).await?;
 
-    let mut graph = StorePathGraph::new();
-
+    let mut graph = StorePathGraph::default();
     for (path, info) in path_info_map {
         let (hash, name) = StorePath::parse(&path)?;
-
-        let store_path = StorePath {
-            path: path.clone(),
+        graph.add_path(StorePath {
+            path,
             hash,
             name,
             nar_size: info.nar_size,
             references: info.references,
             signatures: info.signatures.unwrap_or_default(),
-        };
-
-        graph.add_path(store_path);
+        });
     }
 
-    // Use the resolved paths as roots
     graph.roots = resolved_paths;
     graph.disambiguate_names();
 

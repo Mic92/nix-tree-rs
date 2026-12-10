@@ -8,7 +8,7 @@ use ratatui::{
 
 use crate::path_stats::{PathStats, SortOrder};
 use crate::store_path::StorePathGraph;
-use crate::ui::app::{App, Pane};
+use crate::ui::app::App;
 use std::collections::HashMap;
 
 pub fn render_panes(f: &mut Frame, app: &App, area: Rect) {
@@ -27,7 +27,7 @@ pub fn render_panes(f: &mut Frame, app: &App, area: Rect) {
             items: &app.previous_items,
             added: &app.previous_added,
             state: &app.previous_state,
-            is_active: app.active_pane == Pane::Previous,
+            is_active: false,
             graph: &app.graph,
             stats: &app.stats,
             sort_order: app.sort_order,
@@ -43,7 +43,7 @@ pub fn render_panes(f: &mut Frame, app: &App, area: Rect) {
             items: &app.current_items,
             added: &app.current_added,
             state: &app.current_state,
-            is_active: app.active_pane == Pane::Current,
+            is_active: true,
             graph: &app.graph,
             stats: &app.stats,
             sort_order: app.sort_order,
@@ -58,7 +58,7 @@ pub fn render_panes(f: &mut Frame, app: &App, area: Rect) {
             items: &app.next_items,
             added: &app.next_added,
             state: &app.next_state,
-            is_active: app.active_pane == Pane::Next,
+            is_active: false,
             graph: &app.graph,
             stats: &app.stats,
             sort_order: app.sort_order,
@@ -95,7 +95,7 @@ fn render_pane(f: &mut Frame, area: Rect, title: &str, ctx: &PaneRenderContext) 
             let store_path = ctx.graph.get_path(path);
             let path_stats = ctx.stats.get(path);
 
-            let name = store_path.map(|p| p.short_name()).unwrap_or(path.as_str());
+            let name = store_path.map_or(path.as_str(), |p| p.name.as_str());
 
             let size = if ctx.sort_order == SortOrder::AddedSize {
                 ctx.added.get(path).copied()
