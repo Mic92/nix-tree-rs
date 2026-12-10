@@ -3,12 +3,13 @@ use ratatui::{
     layout::{Constraint, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem},
+    widgets::{Block, BorderType, List, ListItem},
 };
 
 use crate::path_stats::{PathStats, SortOrder};
 use crate::store_path::StorePathGraph;
 use crate::ui::app::App;
+use crate::ui::widgets::{ACCENT, MUTED};
 use std::collections::HashMap;
 
 pub fn render_panes(f: &mut Frame, app: &App, area: Rect) {
@@ -34,7 +35,7 @@ pub fn render_panes(f: &mut Frame, app: &App, area: Rect) {
         },
     );
 
-    let title = format!("Current · sort: {}", app.sort_order.as_str());
+    let title = format!("Current · by {}", app.sort_order.as_str());
     render_pane(
         f,
         chunks[1],
@@ -77,10 +78,13 @@ struct PaneRenderContext<'a> {
 }
 
 fn render_pane(f: &mut Frame, area: Rect, title: &str, ctx: &PaneRenderContext) {
-    let border_style = if ctx.is_active {
-        Style::default().fg(Color::Yellow)
+    let (border_style, title_style) = if ctx.is_active {
+        (
+            Style::new().fg(ACCENT),
+            Style::new().add_modifier(Modifier::BOLD),
+        )
     } else {
-        Style::default()
+        (Style::new().fg(MUTED), Style::new().fg(MUTED))
     };
 
     let inner_width = area.width.saturating_sub(2) as usize;
@@ -91,7 +95,8 @@ fn render_pane(f: &mut Frame, area: Rect, title: &str, ctx: &PaneRenderContext) 
         .iter()
         .enumerate()
         .map(|(idx, path)| {
-            let is_selected = ctx.state.selected() == Some(idx);
+            // Only the middle pane has a cursor; the side panes just list.
+            let is_selected = ctx.is_active && ctx.state.selected() == Some(idx);
             let store_path = ctx.graph.get_path(path);
             let path_stats = ctx.stats.get(path);
 
@@ -116,39 +121,44 @@ fn render_pane(f: &mut Frame, area: Rect, title: &str, ctx: &PaneRenderContext) 
                 .saturating_sub(size_str.len() + 1);
             let (name, pad) = fit_and_pad(name, name_budget);
 
-            let style = if is_selected && ctx.is_active {
-                Style::default()
-                    .bg(Color::Blue)
-                    .add_modifier(Modifier::BOLD)
-            } else if is_selected {
-                Style::default().bg(Color::DarkGray)
+            // On the cursor row everything takes the highlight colours, as
+            // green on blue is hard to read.
+            let (row, sign_style, size_style) = if is_selected {
+                let row = Style::new()
+                    .bg(ACCENT)
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD);
+                (row, Style::new(), Style::new())
             } else {
-                Style::default()
+                (
+                    Style::new(),
+                    Style::new().fg(Color::Green),
+                    Style::new().fg(if ctx.is_active { Color::Green } else { MUTED }),
+                )
             };
 
             let line = Line::from(vec![
-                Span::styled(signed, Style::default().fg(Color::Cyan)),
+                Span::styled(signed, sign_style),
                 Span::raw(name),
                 Span::raw(" ".repeat(pad + 1)),
-                Span::styled(size_str, Style::default().fg(Color::Green)),
+                Span::styled(size_str, size_style),
             ]);
 
-            ListItem::new(line).style(style)
+            ListItem::new(line).style(row)
         })
         .collect();
 
-    let position = ctx
-        .state
-        .selected()
-        .map(|i| format!(" {}/{} ", i + 1, ctx.items.len()))
-        .unwrap_or_default();
+    let position = match ctx.state.selected() {
+        Some(i) if ctx.is_active => format!(" {}/{} ", i + 1, ctx.items.len()),
+        _ => format!(" {} ", ctx.items.len()),
+    };
 
     let list = List::new(list_items).block(
-        Block::default()
-            .title(title)
-            .title_bottom(Line::from(position).right_aligned())
-            .borders(Borders::ALL)
-            .border_style(border_style),
+        Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(border_style)
+            .title(Line::from(format!(" {title} ")).style(title_style))
+            .title_bottom(Line::from(position).right_aligned()),
     );
 
     f.render_stateful_widget(list, area, &mut ctx.state.clone());
