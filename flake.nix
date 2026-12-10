@@ -1,17 +1,32 @@
 {
   description = "A Rust implementation of nix-tree";
 
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    flake-parts.url = "github:hercules-ci/flake-parts";
-  };
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
-  outputs = inputs@{ flake-parts, ... }:
-    flake-parts.lib.mkFlake { inherit inputs; } {
-      systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
+  outputs = { self, nixpkgs }:
+    let
+      inherit (nixpkgs) lib;
+      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
+      forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
-      perSystem = { config, self', inputs', pkgs, system, lib, ... }: {
-        packages.default = pkgs.rustPlatform.buildRustPackage {
+      treefmtFor = pkgs: pkgs.treefmt.withConfig {
+        runtimeInputs = [ pkgs.nixpkgs-fmt pkgs.rustfmt ];
+        settings.formatter = {
+          nixpkgs-fmt = {
+            command = "nixpkgs-fmt";
+            includes = [ "*.nix" ];
+          };
+          rustfmt = {
+            command = "rustfmt";
+            options = [ "--config" "skip_children=true" "--edition" "2024" ];
+            includes = [ "*.rs" ];
+          };
+        };
+      };
+    in
+    {
+      packages = forAllSystems (pkgs: {
+        default = pkgs.rustPlatform.buildRustPackage {
           pname = "nix-tree";
           version = "0.1.0";
 
@@ -28,10 +43,6 @@
           # TODO: we currently parese the hello derivation...
           doCheck = false;
 
-          buildInputs = with pkgs; [
-            # Add any system dependencies here if needed
-          ];
-
           meta = with pkgs.lib; {
             description = "Interactive Nix dependency tree viewer";
             homepage = "https://github.com/utdemir/nix-tree";
@@ -39,9 +50,11 @@
             maintainers = [ ];
           };
         };
+      });
 
-        devShells.default = pkgs.mkShell {
-          inputsFrom = [ config.packages.default ];
+      devShells = forAllSystems (pkgs: {
+        default = pkgs.mkShell {
+          inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
 
           packages = with pkgs; [
             rustc
@@ -57,46 +70,18 @@
 
           RUST_BACKTRACE = 1;
         };
+      });
 
-        formatter = pkgs.treefmt.withConfig {
-          runtimeInputs = [ pkgs.nixpkgs-fmt pkgs.rustfmt ];
-          settings.formatter = {
-            nixpkgs-fmt = {
-              command = "nixpkgs-fmt";
-              includes = [ "*.nix" ];
-            };
-            rustfmt = {
-              command = "rustfmt";
-              options = [ "--config" "skip_children=true" "--edition" "2024" ];
-              includes = [ "*.rs" ];
-            };
-          };
-        };
+      formatter = forAllSystems treefmtFor;
 
-        checks =
-          {
-            package-default = self'.packages.default;
-            devShell-default = self'.devShells.default;
-            treefmt =
-              pkgs.runCommand "treefmt-check"
-                {
-                  nativeBuildInputs = [
-                    config.formatter
-                    pkgs.git
-                  ];
-                }
-                ''
-                  cp -r ${inputs.self} source
-                  chmod -R +w source
-                  cd source
-                  # treefmt lists the files to format through git
-                  git init --quiet
-                  git add .
-                  treefmt --no-cache
-                  git diff --exit-code
-                  touch $out
-                '';
-          };
-      };
+      checks = forAllSystems (pkgs:
+        let
+          inherit (pkgs.stdenv.hostPlatform) system;
+        in
+        {
+          package-default = self.packages.${system}.default;
+          devShell-default = self.devShells.${system}.default;
+          treefmt = (treefmtFor pkgs).check self;
+        });
     };
 }
