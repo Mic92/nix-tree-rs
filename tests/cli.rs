@@ -106,9 +106,51 @@ fn diff_output() -> Result<()> {
     Ok(())
 }
 
+/// Runs the binary expecting a usage error and returns its stderr.
+fn usage_error(args: &[&str]) -> String {
+    let out = Command::new(BIN).args(args).output().unwrap();
+    assert_eq!(out.status.code(), Some(2), "args: {args:?}");
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.starts_with("error: "), "got: {stderr}");
+    assert!(stderr.contains("nix-tree --help"), "got: {stderr}");
+    stderr
+}
+
 #[test]
 fn diff_requires_two_args() {
-    let out = Command::new(BIN).args(["--diff", "/x"]).output().unwrap();
+    assert!(usage_error(&["--diff", "/x"]).contains("exactly two"));
+}
+
+#[test]
+fn unknown_option_suggests_closest() {
+    let stderr = usage_error(&["--derivaton"]);
+    assert!(stderr.contains("--derivaton"), "got: {stderr}");
+    assert!(
+        stderr.contains("did you mean '--derivation'"),
+        "got: {stderr}"
+    );
+}
+
+#[test]
+fn conflicting_modes_are_rejected() {
+    assert!(usage_error(&["--dot", "--diff", "/a", "/b"]).contains("--dot"));
+}
+
+#[test]
+fn tui_needs_a_terminal() {
+    let f = fixture();
+    let out = Command::new(BIN).arg(&f.v1).output().unwrap();
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("exactly two"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("not a terminal"), "got: {stderr}");
+    assert!(stderr.contains("--dot"), "got: {stderr}");
+}
+
+#[test]
+fn help_lists_examples() -> Result<()> {
+    let help = run(&["--help"])?;
+    assert!(help.contains("Usage: nix-tree"), "got: {help}");
+    assert!(help.contains("Examples:"), "got: {help}");
+    Ok(())
 }

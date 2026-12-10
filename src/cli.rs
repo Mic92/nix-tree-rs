@@ -14,97 +14,146 @@ pub struct Config {
     pub file: Option<String>,
 }
 
+const LONG_OPTIONS: &[&str] = &[
+    "--help",
+    "--version",
+    "--derivation",
+    "--impure",
+    "--dot",
+    "--diff",
+    "--store",
+    "--option",
+    "--file",
+];
+
 pub fn parse_args() -> Result<Config> {
-    let args: Vec<String> = std::env::args().collect();
+    parse(std::env::args().skip(1))
+}
+
+fn parse(args: impl IntoIterator<Item = String>) -> Result<Config> {
+    let mut args = args.into_iter();
     let mut config = Config::default();
 
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
-            "-h" | "--help" => {
-                config.help = true;
-                return Ok(config);
-            }
-            "-v" | "--version" => {
-                config.version = true;
-                return Ok(config);
-            }
-            "-d" | "--derivation" => {
-                config.derivation = true;
-            }
-            "--impure" => {
-                config.impure = true;
-            }
-            "--dot" => {
-                config.dot = true;
-            }
-            "--diff" => {
-                config.diff = true;
-            }
-            "--store" => {
-                i += 1;
-                if i >= args.len() {
-                    bail!("--store requires an argument");
-                }
-                config.store = Some(args[i].clone());
-            }
-            arg if arg.starts_with("--store=") => {
-                config.store = Some(arg.strip_prefix("--store=").unwrap().to_string());
-            }
+    while let Some(arg) = args.next() {
+        // `--name=value` is split so both spellings share one code path.
+        let (flag, mut inline) = match arg.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => (flag, Some(value.to_string())),
+            _ => (arg.as_str(), None),
+        };
+        let mut value = |args: &mut dyn Iterator<Item = String>| match inline.take() {
+            Some(v) => Ok(v),
+            None => args
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("option '{flag}' requires an argument")),
+        };
+
+        match flag {
+            "-h" | "--help" => config.help = true,
+            "-V" | "-v" | "--version" => config.version = true,
+            "-d" | "--derivation" => config.derivation = true,
+            "--impure" => config.impure = true,
+            "--dot" => config.dot = true,
+            "--diff" => config.diff = true,
+            "--store" => config.store = Some(value(&mut args)?),
+            "-f" | "--file" => config.file = Some(value(&mut args)?),
             "--option" => {
-                i += 1;
-                if i + 1 >= args.len() {
-                    bail!("--option requires two arguments: name and value");
-                }
-                let name = args[i].clone();
-                i += 1;
-                let value = args[i].clone();
-                config.nix_options.push((name, value));
+                let name = value(&mut args)?;
+                let Some(val) = args.next() else {
+                    bail!("option '--option' requires two arguments: NAME VALUE");
+                };
+                config.nix_options.push((name, val));
             }
-            "-f" | "--file" => {
-                i += 1;
-                if i >= args.len() {
-                    bail!("--file requires an argument");
-                }
-                config.file = Some(args[i].clone());
+            "--" => {
+                config.paths.extend(args);
+                break;
             }
-            arg if arg.starts_with("--file=") => {
-                config.file = Some(arg.strip_prefix("--file=").unwrap().to_string());
-            }
-            arg if arg.starts_with('-') => {
-                bail!("Unknown option: {arg}");
-            }
+            _ if flag.starts_with('-') && flag.len() > 1 => match closest_option(flag) {
+                Some(hint) => bail!("unknown option '{flag}', did you mean '{hint}'?"),
+                None => bail!("unknown option '{flag}'"),
+            },
             _ => {
-                config.paths.push(args[i].clone());
+                config.paths.push(arg);
+                continue;
             }
         }
-        i += 1;
+        if inline.is_some() {
+            bail!("option '{flag}' does not take an argument");
+        }
+    }
+
+    if config.help || config.version {
+        return Ok(config);
+    }
+    if config.dot && config.diff {
+        bail!("'--dot' and '--diff' cannot be used together");
+    }
+    if config.diff && config.paths.len() != 2 {
+        bail!(
+            "'--diff' requires exactly two installables, got {}",
+            config.paths.len()
+        );
     }
 
     Ok(config)
 }
 
+fn closest_option(unknown: &str) -> Option<&'static str> {
+    if !unknown.starts_with("--") {
+        return None;
+    }
+    LONG_OPTIONS
+        .iter()
+        .map(|opt| (edit_distance(unknown, opt), *opt))
+        .filter(|(d, _)| *d <= 2)
+        .min()
+        .map(|(_, opt)| opt)
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b = b.as_bytes();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.bytes().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let substitute = diagonal + usize::from(ca != *cb);
+            diagonal = row[j + 1];
+            row[j + 1] = substitute.min(row[j] + 1).min(row[j + 1] + 1);
+        }
+    }
+    row[b.len()]
+}
+
 pub fn print_help() {
-    println!(
-        r#"nix-tree - Interactively browse dependency graphs of Nix derivations
+    print!(
+        r#"Interactively browse dependency graphs of Nix derivations
 
-USAGE:
-    nix-tree [OPTIONS] [PATHS]...
+Usage: nix-tree [OPTIONS] [INSTALLABLE]...
 
-OPTIONS:
-    -h, --help              Display help message
-    -v, --version           Display version
-    -d, --derivation        Operate on derivation store paths
-    --impure                Allow access to mutable paths and repositories
-    --dot                   Print the dependency graph in dot format and exit
-    --diff                  Compare two closures (requires exactly two installables)
-    --store <STORE>         The URL of the Nix store, e.g. "daemon" or "https://cache.nixos.org"
-                            See "nix help-stores" for supported store types and settings
-    --option <NAME> <VALUE> Pass option to nix commands
-    -f, --file <FILE>       Interpret installables as attribute paths relative to the Nix expression in file
+Arguments:
+  [INSTALLABLE]...  Store paths, symlinks to them, or flake references.
+                    Defaults to the system and user profiles.
 
-ARGUMENTS:
-    [PATHS]...          Paths to explore (defaults to current system profile)
+Options:
+  -d, --derivation           Show build-time dependencies (works on unbuilt
+                             derivations)
+  -f, --file <FILE>          Interpret installables as attribute paths in FILE
+      --impure               Allow access to mutable paths and repositories
+      --store <URL>          Nix store to query, e.g. "daemon" or
+                             "https://cache.nixos.org" (see "nix help-stores")
+      --option <NAME> <VALUE>
+                             Pass a setting on to nix (repeatable)
+      --dot                  Print the graph in Graphviz dot format and exit
+      --diff                 Compare the closures of two installables and exit
+  -h, --help                 Print help
+  -V, --version              Print version
+
+Examples:
+  nix-tree                                   Browse the current system
+  nix-tree nixpkgs#hello                     Runtime closure of a flake output
+  nix-tree -d nixpkgs#hello                  Build-time closure, without building
+  nix-tree --dot ./result | dot -Tsvg > deps.svg
+  nix-tree --diff /nix/var/nix/profiles/system-{{41,42}}-link
 
 Press ? inside the TUI for keybindings.
 "#
@@ -113,4 +162,75 @@ Press ? inside the TUI for keybindings.
 
 pub fn print_version() {
     println!("nix-tree {}", env!("CARGO_PKG_VERSION"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_ok(args: &[&str]) -> Config {
+        parse(args.iter().map(|s| s.to_string())).unwrap()
+    }
+
+    fn parse_err(args: &[&str]) -> String {
+        parse(args.iter().map(|s| s.to_string()))
+            .unwrap_err()
+            .to_string()
+    }
+
+    #[test]
+    fn values_separate_or_inline() {
+        for args in [
+            &["--store", "daemon", "--file", "x.nix"][..],
+            &["--store=daemon", "--file=x.nix"],
+            &["--store=daemon", "-f", "x.nix"],
+        ] {
+            let c = parse_ok(args);
+            assert_eq!(c.store.as_deref(), Some("daemon"));
+            assert_eq!(c.file.as_deref(), Some("x.nix"));
+        }
+    }
+
+    #[test]
+    fn nix_options_accumulate() {
+        let c = parse_ok(&["--option", "a", "1", "--option", "b", "2"]);
+        assert_eq!(
+            c.nix_options,
+            [("a".into(), "1".into()), ("b".into(), "2".into())]
+        );
+    }
+
+    #[test]
+    fn double_dash_ends_options() {
+        let c = parse_ok(&["-d", "--", "--dot", "-x"]);
+        assert!(c.derivation && !c.dot);
+        assert_eq!(c.paths, ["--dot", "-x"]);
+    }
+
+    #[test]
+    fn installables_may_contain_equals() {
+        assert_eq!(parse_ok(&["./a=b"]).paths, ["./a=b"]);
+    }
+
+    #[test]
+    fn missing_and_unexpected_values() {
+        assert!(parse_err(&["--store"]).contains("requires an argument"));
+        assert!(parse_err(&["--option", "a"]).contains("two arguments"));
+        assert!(parse_err(&["--dot=yes"]).contains("does not take an argument"));
+    }
+
+    #[test]
+    fn unknown_options() {
+        assert!(parse_err(&["--stroe"]).contains("did you mean '--store'"));
+        assert_eq!(
+            parse_err(&["--frobnicate"]),
+            "unknown option '--frobnicate'"
+        );
+        assert_eq!(parse_err(&["-x"]), "unknown option '-x'");
+    }
+
+    #[test]
+    fn help_wins_over_validation() {
+        assert!(parse_ok(&["--diff", "--help"]).help);
+    }
 }

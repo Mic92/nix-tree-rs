@@ -6,13 +6,29 @@ use crossterm::{
 };
 use nix_tree::{cli, diff, dot, nix, path_stats, ui};
 use ratatui::{Terminal, backend::CrosstermBackend};
-use std::io;
+use std::io::{self, IsTerminal};
+use std::process::ExitCode;
 use std::time::Duration;
 
 #[tokio::main]
-async fn main() -> Result<()> {
-    let config = cli::parse_args()?;
+async fn main() -> ExitCode {
+    let config = match cli::parse_args() {
+        Ok(config) => config,
+        Err(e) => {
+            eprintln!("error: {e}\n\nTry 'nix-tree --help' for more information.");
+            return ExitCode::from(2);
+        }
+    };
+    match run(config).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
+async fn run(config: cli::Config) -> Result<()> {
     if config.help {
         cli::print_help();
         return Ok(());
@@ -49,7 +65,7 @@ async fn main() -> Result<()> {
 
     if config.diff {
         let [old, new] = paths.as_slice() else {
-            anyhow::bail!("--diff requires exactly two installables");
+            unreachable!("checked while parsing arguments");
         };
         let old = nix::query_path_info(std::slice::from_ref(old), &opts).await?;
         let new = nix::query_path_info(std::slice::from_ref(new), &opts).await?;
@@ -57,8 +73,13 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    if !config.dot {
-        println!("Loading store paths...");
+    let interactive = !config.dot;
+    if interactive && !io::stdout().is_terminal() {
+        anyhow::bail!("stdout is not a terminal; use --dot or --diff for non-interactive output");
+    }
+
+    if interactive {
+        eprintln!("Loading store paths...");
     }
     let graph = nix::query_path_info(&paths, &opts).await?;
 
@@ -67,7 +88,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    println!("Calculating sizes...");
+    eprintln!("Calculating sizes...");
     let stats = path_stats::calculate_stats(&graph);
 
     run_tui(ui::App::new(graph, stats))
